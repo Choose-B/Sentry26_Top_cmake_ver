@@ -1,0 +1,3 @@
+[submodule "Middlewares/Third_Party/STM32_BSP"]
+	path = Middlewares/Third_Party/STM32_BSP
+	url = git@github.com:cubot-refactor-code-plan/STM32_BSP.git
