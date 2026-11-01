@@ -169,12 +169,14 @@ void control_task(void *argument)
       shooter.control(sh);
 
       (void)motor_yaw_s.FillData(to_int16(holder.yaw_s_output));
+      (void)motor_pitch.mit_set(0,0,0,0,holder.pitch_torque);
       (void)motor_loader.FillData(to_int16(shooter.plate_output));
     }
     else
     {
       online_cnt = 0U;
       (void)motor_yaw_s.FillData(0);
+      (void)motor_pitch.mit_set(0,0,0,0,0);
       (void)motor_loader.FillData(0);
       (void)motor_pitch.disable();
     }
