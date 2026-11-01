@@ -9,6 +9,7 @@
  *          控制律：
  *            Yaw_S：外环角度（Lock 时用 IMU 角度，否则用编码器角度）+ 目标差分前馈，内环角速度（IMU − MPU6050）；
  *            Pitch：重力前馈 + 外环 IMU 角度 + 目标差分前馈 + 内环角速度，输出力矩限幅 ±8 Nm（MIT 纯力矩）。
+ *            重力前馈的参数由 RLS 在线辨识（PitchGravity，初值 = 原固定拟合参数，见 pitch_gravity.hpp）。
  *          角度单位：度；角速度：rad/s（与原工程一致，混用照搬）。
  */
 
@@ -22,6 +23,7 @@
 #include "device_mpu6050.hpp"
 #include "interboard.hpp"
 #include "lpf.hpp"
+#include "pitch_gravity.hpp"
 
 #include <stdint.h>
 
@@ -52,6 +54,7 @@ struct HolderInput
   int16_t         yaw_s_ecd;   ///< GM6020 原始编码器值
   int16_t         yaw_s_rpm;   ///< GM6020 转速
   DmMotorFeedback pitch_motor; ///< 达妙 pitch 反馈
+  bool            pitch_valid; ///< pitch 电机在线且使能、IMU 姿态有效：本拍可用于重力参数辨识
   uint32_t        tick_ms;     ///< 系统时间（原 HAL_GetTick）
 };
 
@@ -72,6 +75,8 @@ public:
   int32_t yaw_s_output; ///< GM6020 电压指令（已按原工程 ±29000 限幅）
   float   pitch_torque; ///< 达妙 pitch 力矩（Nm，已限幅 ±8）
 
+  PitchGravity pitch_gravity; ///< pitch 重力前馈（RLS 在线辨识）；调试器看 pitch_gravity._rls
+
 private:
   float yaw_ff_speed(float target);
   float pitch_ff_speed(float target);
@@ -81,9 +86,6 @@ private:
   Lpf   _lpf_pitch_vision;
   Lpf   _lpf_yaw_vision;
 };
-
-/** @brief 原 PitchFF_Gravity：pitch 重力前馈（拟合曲线） */
-float pitch_ff_gravity(float angle);
 
 /** @brief GM6020 编码器 → 角度（度），按原工程 MotorEcdtoAngle：以 offset 为中心 ±半圈 */
 float gm6020_ecd_to_angle(int16_t ecd, uint16_t ecd_offset);

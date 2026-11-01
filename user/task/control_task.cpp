@@ -153,6 +153,9 @@ void control_task(void *argument)
         hin.yaw_s_ecd     = motor_yaw_s.raw_data().ecd;
         hin.yaw_s_rpm     = motor_yaw_s.raw_data().rpm;
         hin.pitch_motor   = motor_pitch.snapshot();
+        // 达妙状态码 1 = 使能；IMU 必须是六轴姿态（全 0 / 只有陀螺仪时角度不可信）
+        hin.pitch_valid = motor_pitch.online().isOnline() == Status::OK && hin.pitch_motor.error == 1U &&
+                          dm_imu.attitude_source() == DeviceDmImu::AttitudeSource::SIX_AXIS;
         hin.tick_ms       = static_cast<uint32_t>(xTaskGetTickCount() * portTICK_PERIOD_MS);
         holder.control(hin, brain);
         motor_pitch.mit_set(0.0f, 0.0f, 0.0f, 0.0f, holder.pitch_torque);

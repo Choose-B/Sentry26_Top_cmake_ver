@@ -21,18 +21,6 @@ static constexpr uint16_t YAW_S_ECD_OFFSET = 4085U;
 static constexpr int32_t YAW_S_OUTPUT_LIMIT = 29000;
 
 
-float pitch_ff_gravity(float angle)
-{
-  const float target = -angle;
-  const float pi     = 3.1415926f;
-  const float w      = pi / 180.0f;
-  const float a      = 0.95f;
-  const float b      = -0.07f;
-  const float c      = -0.027f;
-  return a * cosf(float_constrain(target, -37, 30) * w + b) + c;
-}
-
-
 float gm6020_ecd_to_angle(int16_t ecd, uint16_t ecd_offset)
 {
   // 原工程 ECD_RANGE_FOR_6020 = 8191（不是 8192），半圈按整数除法 4095，照搬
@@ -82,7 +70,7 @@ static int32_t to_motor_output(float out, int32_t limit)
 
 
 Holder::Holder()
-  : pitch(), yaw_s(), yaw_s_output(0), pitch_torque(0.0f), _yaw_targets{}, _pitch_targets{}, _lpf_pitch_vision(0.4f),
+  : pitch(), yaw_s(), yaw_s_output(0), pitch_torque(0.0f), pitch_gravity(), _yaw_targets{}, _pitch_targets{}, _lpf_pitch_vision(0.4f),
     _lpf_yaw_vision(0.75f)
 {
 }
@@ -99,6 +87,8 @@ void Holder::init(void)
   yaw_s.pid.core.init(2800.0f, 0.0f, 1000.0f, 2.0f, 30.0f);
   pitch.sensitivity = 0.00085f;
   yaw_s.sensitivity = 0.00085f;
+  // 默认配置合法，init() 不会失败；万一失败 RLS 不更新、predict 用全 0 参数（前馈为 0），可在调试器里看 _rls._init
+  (void)pitch_gravity.init();
 }
 
 
@@ -192,7 +182,10 @@ void Holder::control(const HolderInput &in, const Brain &brain)
   }
   yaw_s_output = to_motor_output(yaw_out, YAW_S_OUTPUT_LIMIT);
 
-  float pitch_out = pitch_ff_gravity(pitch.gyro_angle) +
+  // 重力参数辨识：本拍的角度 / 角速度配上一拍发出去的力矩（准静止时两者对应同一个平衡状态）
+  (void)pitch_gravity.observe(pitch.gyro_angle, pitch.target_angle, pitch.gyro_angle_speed, pitch_torque, in.pitch_valid);
+
+  float pitch_out = pitch_gravity.feedforward(pitch.gyro_angle) +
                     pitch.pid.core.speed(pitch.pid.shell.angle(pitch.target_angle, pitch.gyro_angle) + pitch_ff_speed(pitch.target_angle),
                                          pitch.gyro_angle_speed);
   pitch_torque = float_constrain(pitch_out, -8, 8);
