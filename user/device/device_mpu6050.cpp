@@ -22,15 +22,20 @@ static constexpr uint8_t REG_GYRO_OUT = 0x43;
 
 static constexpr float ACCEL_SEN = 0.0011958740234375f;                 // ±4 g
 static constexpr float GYRO_SEN  = 0.00053263221801584764920766930190693f; // ±1000 dps → rad/s
+// TODO(原工程bug)：180/π = 57.2958，原工程写成 57.324841（角度整体偏大约 0.05%）；照搬
 static constexpr float RTA       = 57.324841f;
+
+static constexpr uint16_t BURST_LEN = 14U; // ACCEL_XOUT_H(0x3B) .. GYRO_ZOUT_L(0x48)，中间 2 字节是温度
 
 static constexpr uint32_t I2C_TIMEOUT_MS = 10U;
 
 
 DeviceMpu6050::DeviceMpu6050(const Config &config)
-  : _config(config), _data(), _gyro_offset{0.0f, 0.0f, 0.0f}, _g_norm(0.0f), _q{1.0f, 0.0f, 0.0f, 0.0f}, _yaw_last(0.0f),
-    _yaw_round(0), _dwt_last(0U)
+  : _config(config), _data(), _gyro_offset{0.0f, 0.0f, 0.0f}, _g_norm(0.0f), _last_gyr{0.0, 0.0, 0.0},
+    _last_acc{0.0, 0.0, 0.0}, _yaw_last(0.0f), _yaw_round(0), _read_err_cnt(0U),
+    _vqf(static_cast<vqf_real_t>(config.sample_period_s))
 {
+  _data.q[0] = 1.0f;
 }
 
 
@@ -68,27 +73,12 @@ Status DeviceMpu6050::read(uint8_t reg, uint8_t *data, uint16_t len)
 }
 
 
-float DeviceMpu6050::dwt_delta_s(void)
-{
-  const uint32_t now = DWT->CYCCNT;
-  const uint32_t d   = now - _dwt_last;
-  _dwt_last          = now;
-  return static_cast<float>(d) / static_cast<float>(SystemCoreClock);
-}
-
-
 Status DeviceMpu6050::init(void)
 {
   if (_config.hi2c == nullptr)
   {
     return Status::BAD_ARG;
   }
-
-  // DWT 周期计数器（原 DWT_Init）
-  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
-  DWT->LAR = 0xC5ACCE55U; // Cortex-M7 需要先解锁
-  DWT->CYCCNT = 0U;
-  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 
   (void)write_byte(0x6B, 0x01); // 休眠
   vTaskDelay(pdMS_TO_TICKS(500U));
@@ -114,7 +104,7 @@ Status DeviceMpu6050::init(void)
   vTaskDelay(pdMS_TO_TICKS(50U));
 
   calibrate_offset();
-  _dwt_last = DWT->CYCCNT;
+  _vqf.resetState(); // 标定期间没有喂数据，从这里开始积分
   return Status::OK;
 }
 
@@ -177,34 +167,51 @@ void DeviceMpu6050::update(void)
   d = _data;
   taskEXIT_CRITICAL();
 
-  // 原 MPU6050_Read：只读 gyro Z，|原始值| < 30 视为 0
-  uint8_t buf[2] = {0};
-  (void)read(REG_GYRO_OUT + 4U, buf, 2U);
-  const int16_t raw = static_cast<int16_t>((buf[0] << 8) | buf[1]);
-  d.gyro[0]         = 0.0f;
-  d.gyro[1]         = 0.0f;
-  d.gyro[2]         = raw * GYRO_SEN - _gyro_offset[2];
-  if (fabsf(d.gyro[2] / GYRO_SEN) < 30.0f)
+  // 连读加速度 + 温度 + 角速度；读失败时沿用上一帧，保证 VQF 每个周期都积分一次
+  uint8_t buf[BURST_LEN] = {0};
+  if (read(REG_ACC_OUT, buf, BURST_LEN) == Status::OK)
   {
-    d.gyro[2] = 0.0f;
+    for (uint8_t i = 0; i < 3; ++i)
+    {
+      const int16_t acc_raw  = static_cast<int16_t>((buf[2 * i] << 8) | buf[2 * i + 1]);
+      const int16_t gyro_raw = static_cast<int16_t>((buf[8 + 2 * i] << 8) | buf[8 + 2 * i + 1]);
+      _last_acc[i]           = static_cast<vqf_real_t>(acc_raw * ACCEL_SEN);
+      _last_gyr[i]           = static_cast<vqf_real_t>(gyro_raw * GYRO_SEN - _gyro_offset[i]);
+    }
+  }
+  else
+  {
+    _read_err_cnt = _read_err_cnt + 1U;
   }
 
-  // 原 IMUupdate：只用 gyro Z 积分四元数
-  const float dt  = dwt_delta_s();
-  const float gz  = d.gyro[2];
-  const float tq0 = _q[0] + (-_q[3] * gz) * dt * 0.5f;
-  const float tq1 = _q[1] + (_q[2] * gz) * dt * 0.5f;
-  const float tq2 = _q[2] + (-_q[1] * gz) * dt * 0.5f;
-  const float tq3 = _q[3] + (_q[0] * gz) * dt * 0.5f;
-  const float norm = inv_sqrt(tq0 * tq0 + tq1 * tq1 + tq2 * tq2 + tq3 * tq3);
-  _q[0]            = tq0 * norm;
-  _q[1]            = tq1 * norm;
-  _q[2]            = tq2 * norm;
-  _q[3]            = tq3 * norm;
+  // 对外角速度：原 MPU6050_Read 的处理（减零偏，|原始值| < 30 视为 0）
+  for (uint8_t i = 0; i < 3; ++i)
+  {
+    d.accel[i] = static_cast<float>(_last_acc[i]);
+    d.gyro[i]  = static_cast<float>(_last_gyr[i]);
+    if (fabsf(d.gyro[i] / GYRO_SEN) < 30.0f)
+    {
+      d.gyro[i] = 0.0f;
+    }
+  }
 
-  d.yaw   = -atan2f(2 * _q[1] * _q[2] + 2 * _q[0] * _q[3], -2 * _q[2] * _q[2] - 2 * _q[3] * _q[3] + 1) * RTA;
-  d.roll  = -asinf(-2 * _q[1] * _q[3] + 2 * _q[0] * _q[2]) * RTA;
-  d.pitch = -atan2f(2 * _q[2] * _q[3] + 2 * _q[0] * _q[1], -2 * _q[1] * _q[1] - 2 * _q[2] * _q[2] + 1) * RTA;
+  // VQF 六轴姿态（替代原 IMUupdate 的单轴积分）；全零加速度（还没读到过数据）VQF 自己会跳过
+  _vqf.update(_last_gyr, _last_acc);
+  vqf_real_t quat[4];
+  _vqf.getQuat6D(quat);
+  const float q0 = static_cast<float>(quat[0]);
+  const float q1 = static_cast<float>(quat[1]);
+  const float q2 = static_cast<float>(quat[2]);
+  const float q3 = static_cast<float>(quat[3]);
+  d.q[0]         = q0;
+  d.q[1]         = q1;
+  d.q[2]         = q2;
+  d.q[3]         = q3;
+
+  // 欧拉角：原 IMUupdate 的公式与符号（yaw 取反；"roll" / "pitch" 的命名也照搬）
+  d.yaw   = -atan2f(2 * q1 * q2 + 2 * q0 * q3, -2 * q2 * q2 - 2 * q3 * q3 + 1) * RTA;
+  d.roll  = -asinf(float_constrain(-2 * q1 * q3 + 2 * q0 * q2, -1.0f, 1.0f)) * RTA;
+  d.pitch = -atan2f(2 * q2 * q3 + 2 * q0 * q1, -2 * q1 * q1 - 2 * q2 * q2 + 1) * RTA;
   if (d.yaw - _yaw_last > 180.0f)
   {
     _yaw_round--;

@@ -34,9 +34,12 @@ DjiMotor<Motor3508> motor_fric_l(bsp_can1, 1U);
 DjiMotor<Motor3508> motor_fric_r(bsp_can1, 2U);
 DeviceDmMotor       motor_pitch(bsp_can1, {0x06U, 0x05U});
 
+// 两个 IMU 的姿态都由本机 VQF 解算，第三个参数是 update() 的调用周期（imu_task / dm_imu_task 按 CTRL_PERIOD_MS 跑）
+static constexpr float IMU_SAMPLE_PERIOD_S = CTRL_PERIOD_MS * 0.001f;
+
 DeviceEt08    et08(RC_TIMEOUT_MS);
-DeviceDmImu   dm_imu(bsp_can2, {0x98U, 0x99U});
-DeviceMpu6050 mpu6050({&hi2c2, 0xD0U});
+DeviceDmImu   dm_imu(bsp_uart_dmimu, {0x98U, 0x99U, IMU_SAMPLE_PERIOD_S}); // 经 CAN_2_UART 转换板接 UART5
+DeviceMpu6050 mpu6050({&hi2c2, 0xD0U, IMU_SAMPLE_PERIOD_S});
 
 
 /* ==================== 初始化 ==================== */

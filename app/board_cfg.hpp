@@ -46,7 +46,7 @@ extern BspCan bsp_can2; ///< CAN2：上下板通信、达妙 IMU 配置
 extern BspUart<128> bsp_uart_rc;     ///< USART1：ET08
 extern BspUart<128> bsp_uart_vision; ///< USART2：自瞄
 extern BspUart<128> bsp_uart_lidar;  ///< UART4：雷达
-extern BspUart<128> bsp_uart_dmimu;  ///< UART5：达妙 IMU
+extern BspUart<128> bsp_uart_dmimu;  ///< UART5：达妙 IMU（经 CAN_2_UART 转换板；收数据，冷启动全 0 时发重启命令）
 extern BspUart<128> bsp_uart_debug;  ///< UART7：调试打印
 
 
@@ -59,7 +59,7 @@ extern DjiMotor<Motor3508> motor_fric_r; ///< 摩擦轮 M3508（ID 2）
 extern DeviceDmMotor       motor_pitch;  ///< pitch 达妙电机（MIT，控制 0x06 / 反馈 0x05）
 
 extern DeviceEt08    et08;    ///< ET08 遥控
-extern DeviceDmImu   dm_imu;  ///< 达妙 IMU（小云台姿态）
-extern DeviceMpu6050 mpu6050; ///< MPU6050（大 yaw 角速度）
+extern DeviceDmImu   dm_imu;  ///< 达妙 IMU（小云台姿态，只取六轴数据，本机 VQF 解算）
+extern DeviceMpu6050 mpu6050; ///< MPU6050（大 yaw 角速度 / 姿态，本机 VQF 解算）
 
 #endif // __BOARD_CFG_HPP__

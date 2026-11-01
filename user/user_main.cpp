@@ -36,6 +36,7 @@ void user_init(void)
   // 每个业务一行断言：任务创建失败（多半是 FreeRTOS 堆不够）就地停机。栈深单位是字（4 字节）。
   configASSERT(xTaskCreate(control_task, "control", CONTROL_TASK_STACK, NULL, CONTROL_TASK_PRIORITY, NULL) == pdPASS);
   configASSERT(xTaskCreate(imu_task, "imu", IMU_TASK_STACK, NULL, IMU_TASK_PRIORITY, NULL) == pdPASS);
+  configASSERT(xTaskCreate(dm_imu_task, "dm_imu", IMU_TASK_STACK, NULL, IMU_TASK_PRIORITY, NULL) == pdPASS);
   configASSERT(xTaskCreate(dm_imu_cali_task, "dmimu_cali", IMU_TASK_STACK, NULL, UART_RX_TASK_PRIORITY - 1, NULL) == pdPASS);
   configASSERT(xTaskCreate(uart_rx_task, "rx_rc", UART_RX_TASK_STACK, (void *)&rx_rc, UART_RX_TASK_PRIORITY, NULL) == pdPASS);
   configASSERT(xTaskCreate(uart_rx_task, "rx_vision", UART_RX_TASK_STACK, (void *)&rx_vision, UART_RX_TASK_PRIORITY, NULL) == pdPASS);
