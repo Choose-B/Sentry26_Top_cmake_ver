@@ -77,4 +77,4 @@ target_link_options(${CMAKE_PROJECT_NAME} PRIVATE -u _printf_float)  # BspUart::
 # 业务代码：user/ 下的 .c / .cpp 自动收集（CONFIGURE_DEPENDS：增删业务文件后直接构建，不用改这里）
 file(GLOB_RECURSE USER_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/user/*.c ${CMAKE_CURRENT_SOURCE_DIR}/user/*.cpp)
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE ${USER_SOURCES})
-target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE user)
+target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE user user/algorithm user/device user/module user/task)
