@@ -5,5 +5,14 @@
         "--compile-commands-dir=${workspaceFolder}/build/Debug",
         "--query-driver=/opt/arm-none-eabi/bin/arm-none-eabi-*"
     ],
-    "cmake.useCMakePresets": "always"
+    "cmake.useCMakePresets": "always",
+    "ROS2.distro": "humble",
+    "python.autoComplete.extraPaths": [
+        "/opt/ros/humble/lib/python3.10/site-packages",
+        "/opt/ros/humble/local/lib/python3.10/dist-packages"
+    ],
+    "python.analysis.extraPaths": [
+        "/opt/ros/humble/lib/python3.10/site-packages",
+        "/opt/ros/humble/local/lib/python3.10/dist-packages"
+    ]
 }

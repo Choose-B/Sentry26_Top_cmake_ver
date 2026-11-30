@@ -18,6 +18,7 @@
 
 static Holder           holder;
 static Shooter          shooter;
+static FrictionWheel    friction;
 static Brain            brain = {};
 static ControlDebugView debug_view = {};
 
@@ -26,6 +27,7 @@ void control_init(void)
 {
   holder.init();
   shooter.init();
+  friction.init();
 }
 
 
@@ -161,6 +163,15 @@ void control_task(void *argument)
         motor_pitch.mit_set(0.0f, 0.0f, 0.0f, 0.0f, holder.pitch_torque);
       }
 
+      // 摩擦轮：SB 拨到 1（开火）/ 2（只开摩擦轮）或比赛中时开启；SB = 3 关闭
+      FrictionInput fin;
+      fin.enable   = (rc.s1 != 3U) || (referee.game_prograss == 4U);
+      fin.rpm_l    = motor_fric_l.raw_data().rpm;
+      fin.rpm_r    = motor_fric_r.raw_data().rpm;
+      fin.online_l = motor_fric_l.online().isOnline() == Status::OK;
+      fin.online_r = motor_fric_r.online().isOnline() == Status::OK;
+      friction.control(fin);
+
       ShootInput sh;
       sh.rc          = rc;
       sh.rc_online   = check.rc_online;
@@ -169,11 +180,14 @@ void control_task(void *argument)
       sh.is_fire     = brain.autoaim.is_fire;
       sh.pitch_angle = holder.pitch.gyro_angle;
       sh.plate_rpm   = motor_loader.raw_data().rpm;
+      sh.fric_ready  = friction.ready();
       shooter.control(sh);
 
       (void)motor_yaw_s.FillData(to_int16(holder.yaw_s_output));
       (void)motor_pitch.mit_set(0,0,0,0,holder.pitch_torque);
       (void)motor_loader.FillData(to_int16(shooter.plate_output));
+      (void)motor_fric_l.FillData(friction.output_l);
+      (void)motor_fric_r.FillData(friction.output_r);
     }
     else
     {
@@ -182,10 +196,13 @@ void control_task(void *argument)
       (void)motor_pitch.mit_set(0,0,0,0,0);
       (void)motor_loader.FillData(0);
       (void)motor_pitch.disable();
+
+      FrictionInput fin = {};
+      fin.enable        = false; // 遥控离线：摩擦轮断电滑停，PID 清零
+      friction.control(fin);
+      (void)motor_fric_l.FillData(0);
+      (void)motor_fric_r.FillData(0);
     }
-    // 摩擦轮：原工程 FrictionWheelControl 被注释，恒发 0
-    (void)motor_fric_l.FillData(0);
-    (void)motor_fric_r.FillData(0);
 
     // 6. 达妙 MIT 帧（原 DMiao_CanOutput 每拍发送）
     (void)motor_pitch.send_mit();

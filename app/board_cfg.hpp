@@ -4,7 +4,7 @@
  *
  * @details board_init() 在 system_init() 之后、system_start() 之前调用（见 app_main.cpp）。
  *          外设对应关系（与原 Keil 工程一致）：
- *            FDCAN1 1 Mbps：GM6020 小 yaw（0x205）、M2006 拨盘（0x203）、M3508 摩擦轮（0x201 / 0x202，恒发 0）、达妙 pitch（0x06 / 0x05）
+ *            FDCAN1 1 Mbps：GM6020 小 yaw（0x205）、M2006 拨盘（0x203）、M3508 摩擦轮（0x201 / 0x202）、达妙 pitch（0x06 / 0x05）
  *            FDCAN2 1 Mbps：上下板通信（0x101~0x103 / 0x105~0x106）、达妙 IMU 配置命令（0x98）
  *            USART1 100 k 8E1：ET08 接收机（只收）
  *            USART2 500 k：自瞄上位机
